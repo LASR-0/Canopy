@@ -2121,7 +2121,10 @@ cards.
 8. **Not covered**: a Shelly dimmer's level, which Gen 1 reports on
    `light/0/status` rather than its state topic.
 
-#### B. Found on the way: abbreviated discovery keys *(open)*
+#### B. Found on the way: abbreviated discovery keys ✅ built, 2026-12-11 — awaiting the real node
+
+Built as Phase 10 gap 1 (see "What Canopy needs first").
+
 
 Home Assistant discovery allows abbreviated keys (`stat_t`, `cmd_t`,
 `pl_on`, `dev`, `ids`, and a `~` topic base), and ESPHome and Tasmota send
@@ -2932,11 +2935,17 @@ software must not assume any one of them.
 Found by checking the plan against the code, 2026-10-08. Ordered by what
 they block.
 
-1. **Abbreviated discovery keys** ("Before Phase 9", B, still open).
-   ESPHome and Tasmota send `stat_t`, `cmd_t`, `dev`, `ids` and a `~` base,
-   and `parseHaDiscovery` reads only full names, so an ESPHome board would
-   likely pair with no topics. Blocks discovery for options B and C, and
-   for pre-flashed plugs in A.
+1. **Abbreviated discovery keys** ✅ built, 2026-12-11 — awaiting the real
+   node. ESPHome and Tasmota send `stat_t`, `cmd_t`, `dev`, `ids` and a `~`
+   base, and `parseHaDiscovery` read only full names, so an ESPHome board
+   would have paired with no topics. Now every payload is expanded first
+   (`adapters/ha-abbreviations.ts`): Home Assistant's own tables, copied from
+   `abbreviations.py`, then its `~` rule from `discovery.py`. A board's
+   entities group by `device.identifiers` and take `device.name`. The tests'
+   ESPHome payloads (`test/helpers/esphome-node.ts`) are built from ESPHome's
+   source, not captured: replace them with `canopy-node-01`'s real messages.
+   Device-based discovery (`homeassistant/device/…`, `cmps`) is still not
+   read; ESPHome does not send it.
 2. **Shelly Gen 2 and later are not supported.** Canopy speaks Shelly Gen 1:
    the `shellies/announce` topic, Gen 1's topic layout, and lowercase
    `on`/`off`. Gen 2+ (Plus, Pro, Gen 3, Gen 4) announces nothing on MQTT
@@ -2956,7 +2965,14 @@ they block.
    `SENSOR_COMPONENT_MAP` falls back to temperature/°C. An ESPHome node
    usually also announces its Wi-Fi signal and uptime, and a tach would be
    another, so each would write mislabelled temperature rows from day one.
-   Skip what has no mapping instead. Needed before stage 2.
+   ✅ Built, 2026-12-11: a sensor without a mapped `device_class` is skipped
+   (no capability) and the skip is logged. With it, a `voltage` metric (unit
+   `V`, from `device_class: voltage`), so raw soil-probe readings can be
+   watched during calibration. Voltage is diagnostic: it shows on the
+   reading cards and in Logging, Targets offers it no band, and no role
+   reports it, so no rule is written from one. The API itself does not yet
+   refuse a voltage threshold or rule (gap 16). Still unmapped: Home
+   Assistant's `carbon_dioxide` (gap 15).
 4. **An expected interval per sensor.** A device goes offline after a fixed
    5 minutes of silence (`heartbeat.ts`), per device, not per sensor. A
    battery H&T would go offline and back all day. Needed: an expected
@@ -2998,8 +3014,50 @@ they block.
     *the* way: a small Arduino example later would show the firmware does
     not matter.
 
+13. **ESPHome found by mDNS makes an empty card.** The scanner browses
+    `_esphomelib._tcp` and `_http._tcp`, and an ESPHome node answers both,
+    so a scan adds an HTTP device with no capabilities beside the one MQTT
+    discovery pairs. Nothing polls it, so it goes offline after five
+    minutes. Skip ESPHome hosts in the mDNS scan, or merge the two.
+14. **Family `esphome` is never set.** An ESPHome board pairs as
+    `generic-mqtt`. The device block hints at it but does not say so
+    plainly: `sw` reads "… (ESPHome 2026.11.2)" only when the node sets a
+    project name, and otherwise just the version and a config hash. Lead:
+    ESPHome's own `esphome/discover` message. Cosmetic today: both families
+    share the HA command encoder.
+15. **Map `carbon_dioxide` to `co2`.** Home Assistant's device class for CO₂
+    is `carbon_dioxide`, which real sensors send; `SENSOR_COMPONENT_MAP` has
+    only `co2`, so the skip rule (gap 3) now skips them. One line.
+16. **Hardening: refuse voltage in the API.** Voltage is kept out of
+    Targets and rules by the UI alone (gap 3). The thresholds and
+    automation routes still accept a band or a trigger on it from a direct
+    API call. Refuse a diagnostic metric there, and say so in the error.
+17. **Overview cards for two channels of one metric** *(proposal, not
+    built: decide after `canopy-node-01`'s capture confirms its channel
+    names)*. `canopy-node-01` reports temperature twice (air and soil) and
+    voltage twice. The cards are titled by metric alone, so both say "Air
+    temp" and both say "Voltage", and each card's sparkline draws
+    `devices[0]` of its series, which may be the other channel.
+    - *Labels.* Keep the discovery entity's `name` ("Soil Temperature") on
+      the sensor capability at pairing, as actuators already keep `label`.
+      That is a shared-types change (`SensorCapability.label`). A card is
+      titled by its label when the device has one, and by the metric
+      otherwise, so a Shelly H&T still reads "Air temp". Devices paired
+      before keep the metric title until they announce again. Alternative
+      with no model change: title from the channel, `soil_temperature`
+      becoming "Soil temperature"; worse for firmware with opaque object
+      ids.
+    - *Sparklines.* Each line in `/readings/series` already carries its
+      `channel` (`DeviceSeries`). The card picks the line whose channel
+      matches its reading, not the first. Frontend only.
+    - *Open.* Whether the device name also shows when two devices report
+      the same metric; and that Targets keeps one band per metric, so air
+      and soil temperature share a band until bands are per channel.
+
 Gaps 1, 3, 10 and 11 are what make the compatibility promise true; gap 2
-matters only for Shelly.
+matters only for Shelly. Gap 5 (re-announce when a scan opens) and gaps 13
+to 17 were seen while preparing `canopy-node-01`, and wait until after its
+first test.
 
 #### Leads from the plan, checked
 
