@@ -6,7 +6,7 @@
  * and a parser that reads only full names pairs their boards with no topics:
  * nothing is ingested, nothing can be commanded, and nothing errors.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { expandHaDiscovery } from "../../src/device-manager/adapters/ha-abbreviations.js";
 import { mergeCapabilities, parseHaDiscovery, encodeGenericMqttCommand } from "../../src/device-manager/adapters/generic-mqtt.js";
 import type { ActuatorCapability, Capability, SensorCapability } from "@canopy/shared-types";
@@ -205,5 +205,58 @@ describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome
     const relay = device?.capabilities[0] as ActuatorCapability;
     expect(relay.stateTopic).toBe(`${ESPHOME_NODE.name}/switch/relay/state`);
     expect(encodeGenericMqttCommand(relay, { op: "on" })).toEqual({ ok: true, command: { topic: `${ESPHOME_NODE.name}/switch/relay/command`, payload: "ON" } });
+  });
+});
+
+describe("parseHaDiscovery — a sensor Canopy cannot name is skipped, not guessed", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const board = { ids: ESPHOME_NODE.mac, name: ESPHOME_NODE.name };
+  const sensor = (objectId: string, extra: Record<string, unknown>) =>
+    parseHaDiscovery(
+      `homeassistant/sensor/${ESPHOME_NODE.name}/${objectId}/config`,
+      json({ name: objectId, stat_t: `${ESPHOME_NODE.name}/sensor/${objectId}/state`, dev: board, ...extra }),
+      "ws-1",
+    );
+
+  it("gives an unrecognised device_class no capability, and no fake temperature", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // What an ESPHome board announces for Wi-Fi signal and uptime.
+    for (const [objectId, deviceClass, unit] of [["wifi_signal", "signal_strength", "dBm"], ["uptime", "duration", "s"]] as const) {
+      const device = sensor(objectId, { dev_cla: deviceClass, unit_of_meas: unit });
+      expect(device?.capabilities).toEqual([]);
+    }
+  });
+
+  it("skips a sensor that declares no device_class", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(sensor("mystery", {})?.capabilities).toEqual([]);
+  });
+
+  it("does not take a built-in object key for a device class", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(sensor("odd", { dev_cla: "constructor" })?.capabilities).toEqual([]);
+    expect(sensor("odd", { dev_cla: "toString" })?.capabilities).toEqual([]);
+  });
+
+  it("still pairs the entity with its board, so it adds nothing rather than a device of its own", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const skipped = sensor("wifi_signal", { dev_cla: "signal_strength" });
+    expect(skipped?.discoveryKey).toBe(`ha:${ESPHOME_NODE.mac}`);
+    const known = sensor("air_temperature", { dev_cla: "temperature" })?.capabilities ?? [];
+    expect(mergeCapabilities(known, skipped?.capabilities ?? [])).toEqual(known);
+  });
+
+  it("says why in the log, so a missing sensor can be explained", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    sensor("wifi_signal", { dev_cla: "signal_strength" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('device_class "signal_strength" is not one Canopy reads'));
+  });
+
+  it("does not log for a sensor it maps, or for other components", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const { topic, payload } of ESPHOME_NODE_SENSORS) parseHaDiscovery(topic, payload, "ws-1");
+    parseHaDiscovery(ESPHOME_NODE_SWITCH.topic, ESPHOME_NODE_SWITCH.payload, "ws-1");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

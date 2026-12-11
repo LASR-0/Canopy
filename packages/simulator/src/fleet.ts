@@ -11,9 +11,9 @@
  *     own topic prefix, `canopy/<objectId>/state`, would keep them apart too.
  *
  *  2. `parseHaDiscovery` maps a sensor's capability from `device_class`, via
- *     SENSOR_COMPONENT_MAP in adapters/generic-mqtt.ts. A device_class outside
- *     that map silently falls back to temperature/C, so the classes below are
- *     chosen to match the map exactly.
+ *     SENSOR_COMPONENT_MAP in adapters/generic-mqtt.ts. A sensor whose
+ *     device_class is outside that map is skipped (no capability), so the
+ *     classes below are chosen to match the map exactly.
  */
 
 /** A drifting analogue sensor. */
@@ -22,7 +22,7 @@ export interface SensorSpec {
   /** Becomes the HA object_id, the capability channel, and the topic segment. */
   id: string;
   name: string;
-  /** Must exist in SENSOR_COMPONENT_MAP or it degrades to temperature. */
+  /** Must exist in SENSOR_COMPONENT_MAP or the sensor is skipped at discovery. */
   deviceClass: "temperature" | "humidity" | "co2" | "moisture" | "illuminance" | "power" | "ph" | "conductivity";
   unit: string;
   model: string;

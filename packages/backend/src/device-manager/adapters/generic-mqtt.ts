@@ -138,10 +138,24 @@ export function parseHaDiscovery(
       : {}),
   };
 
-  if (component === "sensor") {
-    const mapped = SENSOR_COMPONENT_MAP[config.device_class ?? ""] ??
-      SENSOR_COMPONENT_MAP[component] ??
-      { metric: "temperature", unit: "C" };
+  // A sensor Canopy cannot name is skipped, not guessed: a guess of
+  // temperature wrote mislabelled readings from day one (an ESPHome board's
+  // Wi-Fi signal and uptime, say). The entity still pairs, with no capability,
+  // as an unsupported component does.
+  const deviceClass = config.device_class;
+  // Own keys only: "constructor" is not a device class.
+  const mapped = component === "sensor" && typeof deviceClass === "string" &&
+    Object.prototype.hasOwnProperty.call(SENSOR_COMPONENT_MAP, deviceClass)
+    ? SENSOR_COMPONENT_MAP[deviceClass]
+    : undefined;
+  if (component === "sensor" && !mapped) {
+    console.warn(
+      `[discovery] skipped ${topic}: ` +
+        (deviceClass ? `device_class "${String(deviceClass)}" is not one Canopy reads` : "it declares no device_class"),
+    );
+  }
+
+  if (component === "sensor" && mapped) {
     capabilities.push({
       kind: "sensor",
       channel: objectId,
