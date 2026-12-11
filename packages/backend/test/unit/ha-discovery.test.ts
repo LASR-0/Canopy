@@ -10,9 +10,26 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { expandHaDiscovery } from "../../src/device-manager/adapters/ha-abbreviations.js";
 import { mergeCapabilities, parseHaDiscovery, encodeGenericMqttCommand } from "../../src/device-manager/adapters/generic-mqtt.js";
 import type { ActuatorCapability, Capability, SensorCapability } from "@canopy/shared-types";
-import { ESPHOME_NODE, ESPHOME_NODE_SENSORS, ESPHOME_NODE_SWITCH } from "../helpers/esphome-node.js";
+import { ESPHOME_NODE, ESPHOME_NODE_SENSORS } from "../helpers/esphome-node.js";
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+
+/**
+ * A switch as ESPHome announces one, on a board other than canopy-node-01
+ * (whose only switches are internal and never announced). Provisional, like
+ * the node's fixtures.
+ */
+const ESPHOME_SWITCH = {
+  topic: "homeassistant/switch/tent-board/relay/config",
+  payload: json({
+    name: "Relay",
+    stat_t: "tent-board/switch/relay/state",
+    cmd_t: "tent-board/switch/relay/command",
+    avty_t: "tent-board/status",
+    uniq_id: "ESPswitchrelay",
+    dev: { ids: "a0b1c2d3e4f5", name: "Tent Board", sw: "2026.11.2 (config hash 0x1234abcd)", mdl: "esp32dev", mf: "Espressif" },
+  }),
+};
 
 describe("expandHaDiscovery", () => {
   it("leaves a payload already in full form as it is", () => {
@@ -178,7 +195,7 @@ describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome
     expect(merged).toHaveLength(ESPHOME_NODE_SENSORS.length);
     for (const cap of merged) {
       expect(cap.kind).toBe("sensor");
-      expect(cap.stateTopic).toBe(`${ESPHOME_NODE.name}/sensor/${cap.channel}/state`);
+      expect(cap.stateTopic).toBe(`${ESPHOME_NODE.node}/sensor/${cap.channel}/state`);
     }
   });
 
@@ -200,11 +217,15 @@ describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome
     expect(new Set(parsed.map((d) => d?.discoveryKey)).size).toBe(1);
   });
 
-  it("can command a switch announced with short keys", () => {
-    const device = parseHaDiscovery(ESPHOME_NODE_SWITCH.topic, ESPHOME_NODE_SWITCH.payload, "ws-1");
+  it("announces no switch: its soil-probe power switches are internal", () => {
+    expect(ESPHOME_NODE_SENSORS.every(({ topic }) => topic.startsWith("homeassistant/sensor/"))).toBe(true);
+  });
+
+  it("can command an ESPHome switch announced with short keys", () => {
+    const device = parseHaDiscovery(ESPHOME_SWITCH.topic, ESPHOME_SWITCH.payload, "ws-1");
     const relay = device?.capabilities[0] as ActuatorCapability;
-    expect(relay.stateTopic).toBe(`${ESPHOME_NODE.name}/switch/relay/state`);
-    expect(encodeGenericMqttCommand(relay, { op: "on" })).toEqual({ ok: true, command: { topic: `${ESPHOME_NODE.name}/switch/relay/command`, payload: "ON" } });
+    expect(relay.stateTopic).toBe("tent-board/switch/relay/state");
+    expect(encodeGenericMqttCommand(relay, { op: "on" })).toEqual({ ok: true, command: { topic: "tent-board/switch/relay/command", payload: "ON" } });
   });
 });
 
@@ -214,8 +235,8 @@ describe("parseHaDiscovery — a sensor Canopy cannot name is skipped, not guess
   const board = { ids: ESPHOME_NODE.mac, name: ESPHOME_NODE.name };
   const sensor = (objectId: string, extra: Record<string, unknown>) =>
     parseHaDiscovery(
-      `homeassistant/sensor/${ESPHOME_NODE.name}/${objectId}/config`,
-      json({ name: objectId, stat_t: `${ESPHOME_NODE.name}/sensor/${objectId}/state`, dev: board, ...extra }),
+      `homeassistant/sensor/${ESPHOME_NODE.node}/${objectId}/config`,
+      json({ name: objectId, stat_t: `${ESPHOME_NODE.node}/sensor/${objectId}/state`, dev: board, ...extra }),
       "ws-1",
     );
 
@@ -256,7 +277,7 @@ describe("parseHaDiscovery — a sensor Canopy cannot name is skipped, not guess
   it("does not log for a sensor it maps, or for other components", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const { topic, payload } of ESPHOME_NODE_SENSORS) parseHaDiscovery(topic, payload, "ws-1");
-    parseHaDiscovery(ESPHOME_NODE_SWITCH.topic, ESPHOME_NODE_SWITCH.payload, "ws-1");
+    parseHaDiscovery(ESPHOME_SWITCH.topic, ESPHOME_SWITCH.payload, "ws-1");
     expect(warn).not.toHaveBeenCalled();
   });
 });

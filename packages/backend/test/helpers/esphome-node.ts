@@ -4,29 +4,39 @@
  * with the messages captured from the node itself
  * (`mosquitto_sub -t 'homeassistant/#' -v`).
  *
- * Built from ESPHome's own source (components/mqtt, `dev`, read 2026-12-11),
- * not from a capture:
+ * From the node's boot log (its config dump, 2026-12-11), so taken as fact:
+ *  - node name `canopy-node-01`, friendly name `Canopy Node 01`;
+ *  - MAC b0:cb:d8:d7:2f:a4;
+ *  - the six entity names below; Light is `illuminance` in lx, and both soil
+ *    voltages are `voltage` in V;
+ *  - Soil 1 Power and Soil 2 Power are `internal: true`, so not announced,
+ *    and the node has no other switch.
+ *
+ * From ESPHome's own source (components/mqtt, `dev` branch, read
+ * 2026-12-11), not yet seen on the wire:
  *  - one config per entity, on
  *    `homeassistant/<component>/<node name>/<object_id>/config`, retained;
  *  - short keys, because `use_abbreviations` defaults to true;
  *  - no `~` base topic: topics are written out in full;
+ *  - state on `<node name>/<component>/<object_id>/state`, availability on
+ *    `<node name>/status`, with the default "online"/"offline" left out;
  *  - `uniq_id` is `ESP<component><object_id>` (the default, "legacy",
  *    generator);
- *  - `dev.ids` is the MAC address as a single string, not a list;
- *  - `dev.name` is the friendly name, or the node name without one;
- *  - `avty_t` is `<topic_prefix>/status`, and the default "online"/"offline"
- *    payloads are left out.
+ *  - `dev.ids` is the MAC as one string without colons, not a list;
+ *  - `dev.name` is the friendly name.
  *
- * Guesses, to check against the capture: the MAC's exact format, the `sw`
- * and `mdl` strings, the order of keys, and whether `name` is the entity's
- * name alone.
+ * Still guesses, to check against the capture: each object id (taken to be
+ * the entity name in snake case), the temperature and humidity device
+ * classes (the SHT4x and dallas_temp defaults; the boot log did not print
+ * them), the `sw`, `mdl` and `sug_dsp_prc` values, and the order of keys.
  */
 const NODE = "canopy-node-01";
-const MAC = "a0b1c2d3e4f5";
+const FRIENDLY_NAME = "Canopy Node 01";
+const MAC = "b0cbd8d72fa4";
 
 const device = {
   ids: MAC,
-  name: NODE,
+  name: FRIENDLY_NAME,
   sw: "2026.11.2 (config hash 0x1234abcd)",
   mdl: "esp32dev",
   mf: "Espressif",
@@ -55,7 +65,7 @@ function sensor(objectId: string, name: string, deviceClass: string, unit: strin
   };
 }
 
-/** The six sensors the node announces. Its two soil-probe power switches are `internal: true`, so not announced. */
+/** Everything the node announces: six sensors, and no switch. */
 export const ESPHOME_NODE_SENSORS: readonly FixtureMessage[] = [
   sensor("air_temperature", "Air Temperature", "temperature", "°C", 2),
   sensor("air_humidity", "Air Humidity", "humidity", "%", 1),
@@ -65,17 +75,5 @@ export const ESPHOME_NODE_SENSORS: readonly FixtureMessage[] = [
   sensor("soil_2_voltage", "Soil 2 Voltage", "voltage", "V", 3),
 ];
 
-/** A switch as ESPHome announces one, for the actuator path. */
-export const ESPHOME_NODE_SWITCH: FixtureMessage = {
-  topic: `homeassistant/switch/${NODE}/relay/config`,
-  payload: Buffer.from(JSON.stringify({
-    name: "Relay",
-    stat_t: `${NODE}/switch/relay/state`,
-    cmd_t: `${NODE}/switch/relay/command`,
-    avty_t: `${NODE}/status`,
-    uniq_id: "ESPswitchrelay",
-    dev: device,
-  })),
-};
-
-export const ESPHOME_NODE = { name: NODE, mac: MAC };
+/** `node` is in every topic; `name` is what the device is called in Canopy. */
+export const ESPHOME_NODE = { node: NODE, name: FRIENDLY_NAME, mac: MAC };
