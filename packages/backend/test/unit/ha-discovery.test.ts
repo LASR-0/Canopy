@@ -1,0 +1,198 @@
+/**
+ * Unit — HA discovery in the forms real firmware sends (Phase 10)
+ *
+ * Home Assistant lets a discovery payload shorten its keys and write a
+ * repeated topic stem once as `~`. ESPHome and Tasmota send the short keys,
+ * and a parser that reads only full names pairs their boards with no topics:
+ * nothing is ingested, nothing can be commanded, and nothing errors.
+ */
+import { describe, it, expect } from "vitest";
+import { expandHaDiscovery } from "../../src/device-manager/adapters/ha-abbreviations.js";
+import { mergeCapabilities, parseHaDiscovery, encodeGenericMqttCommand } from "../../src/device-manager/adapters/generic-mqtt.js";
+import type { ActuatorCapability, Capability, SensorCapability } from "@canopy/shared-types";
+import { ESPHOME_NODE, ESPHOME_NODE_SENSORS, ESPHOME_NODE_SWITCH } from "../helpers/esphome-node.js";
+
+const json = (value: unknown) => Buffer.from(JSON.stringify(value));
+
+describe("expandHaDiscovery", () => {
+  it("leaves a payload already in full form as it is", () => {
+    const full = {
+      name: "Temp",
+      device_class: "temperature",
+      state_topic: "a/b/state",
+      device: { identifiers: ["x"], name: "Board", manufacturer: "M", model: "N", sw_version: "1" },
+    };
+    expect(expandHaDiscovery(full)).toEqual(full);
+  });
+
+  it("expands top-level, device, origin and availability keys", () => {
+    expect(expandHaDiscovery({
+      stat_t: "s",
+      cmd_t: "c",
+      dev_cla: "temperature",
+      unit_of_meas: "°C",
+      uniq_id: "u",
+      avty_t: "a",
+      pl_on: "1",
+      pl_off: "0",
+      dev: { ids: "mac", name: "Board", mf: "Espressif", mdl: "esp32dev", sw: "2026.11.2" },
+      o: { name: "fw", sw: "1.0", url: "https://example.invalid" },
+      avty: [{ t: "board/status", pl_avail: "up" }],
+    })).toEqual({
+      state_topic: "s",
+      command_topic: "c",
+      device_class: "temperature",
+      unit_of_measurement: "°C",
+      unique_id: "u",
+      availability_topic: "a",
+      payload_on: "1",
+      payload_off: "0",
+      device: { identifiers: "mac", name: "Board", manufacturer: "Espressif", model: "esp32dev", sw_version: "2026.11.2" },
+      origin: { name: "fw", sw_version: "1.0", support_url: "https://example.invalid" },
+      availability: [{ topic: "board/status", payload_available: "up" }],
+    });
+  });
+
+  it("lets an abbreviation win over its full name when both are sent, as Home Assistant does", () => {
+    expect(expandHaDiscovery({ state_topic: "full", stat_t: "short" })).toEqual({ state_topic: "short" });
+  });
+
+  it("substitutes the ~ base at the start or end of every topic, and removes it", () => {
+    expect(expandHaDiscovery({
+      "~": "tent/board",
+      stat_t: "~/state",
+      cmd_t: "~/set",
+      json_attr_t: "prefix/~",
+      name: "~ not a topic",
+      avty: [{ t: "~/status" }],
+    })).toEqual({
+      state_topic: "tent/board/state",
+      command_topic: "tent/board/set",
+      json_attributes_topic: "prefix/tent/board",
+      name: "~ not a topic",
+      availability: [{ topic: "tent/board/status" }],
+    });
+  });
+
+  it("does not change its input", () => {
+    const input = { "~": "base", stat_t: "~/s", dev: { ids: "x" }, avty: [{ t: "~/a" }] };
+    const copy = structuredClone(input);
+    expandHaDiscovery(input);
+    expect(input).toEqual(copy);
+  });
+
+  it("treats only Home Assistant's own abbreviations as abbreviations", () => {
+    expect(expandHaDiscovery({ constructor: "x", toString: "y" })).toEqual({ constructor: "x", toString: "y" });
+  });
+});
+
+describe("parseHaDiscovery — short keys pair exactly as full ones do", () => {
+  const sensorFull = {
+    name: "Temperature",
+    unique_id: "ESPsensortemperature",
+    device_class: "temperature",
+    unit_of_measurement: "°C",
+    state_topic: "tent-board/sensor/temperature/state",
+    device: { identifiers: "a0b1c2d3e4f5", name: "Tent Board", model: "esp32dev", manufacturer: "Espressif", sw_version: "2026.11.2" },
+  };
+  const sensorShort = {
+    name: "Temperature",
+    uniq_id: "ESPsensortemperature",
+    dev_cla: "temperature",
+    unit_of_meas: "°C",
+    stat_t: "tent-board/sensor/temperature/state",
+    dev: { ids: "a0b1c2d3e4f5", name: "Tent Board", mdl: "esp32dev", mf: "Espressif", sw: "2026.11.2" },
+  };
+  const sensorBase = { ...sensorShort, "~": "tent-board/sensor/temperature", stat_t: "~/state" };
+
+  const switchFull = {
+    name: "Relay",
+    state_topic: "tent-board/switch/relay/state",
+    command_topic: "tent-board/switch/relay/command",
+    payload_on: "1",
+    payload_off: "0",
+    state_on: "on",
+    state_off: "off",
+    device: { identifiers: ["a0b1c2d3e4f5"], name: "Tent Board" },
+  };
+  const switchShort = {
+    name: "Relay",
+    stat_t: "tent-board/switch/relay/state",
+    cmd_t: "tent-board/switch/relay/command",
+    pl_on: "1",
+    pl_off: "0",
+    stat_on: "on",
+    stat_off: "off",
+    dev: { ids: ["a0b1c2d3e4f5"], name: "Tent Board" },
+  };
+  const switchBase = { ...switchShort, "~": "tent-board/switch/relay", stat_t: "~/state", cmd_t: "~/command" };
+
+  const parse = (component: string, objectId: string, config: object) =>
+    parseHaDiscovery(`homeassistant/${component}/tent-board/${objectId}/config`, json(config), "ws-1");
+
+  it("a sensor", () => {
+    const full = parse("sensor", "temperature", sensorFull);
+    expect(full?.capabilities).toHaveLength(1);
+    expect(parse("sensor", "temperature", sensorShort)).toEqual(full);
+    expect(parse("sensor", "temperature", sensorBase)).toEqual(full);
+  });
+
+  it("a switch", () => {
+    const full = parse("switch", "relay", switchFull);
+    expect(full?.capabilities).toHaveLength(1);
+    expect(parse("switch", "relay", switchShort)).toEqual(full);
+    expect(parse("switch", "relay", switchBase)).toEqual(full);
+  });
+
+  it("a light's brightness channel", () => {
+    const full = parse("light", "strip", { ...switchFull, brightness: true, brightness_command_topic: "b/set", brightness_scale: 100 });
+    const short = parse("light", "strip", { ...switchShort, brightness: true, bri_cmd_t: "b/set", bri_scl: 100 });
+    expect(full?.capabilities[0]).toMatchObject({ variable: true, brightnessCommandTopic: "b/set", brightnessScale: 100 });
+    expect(short).toEqual(full);
+  });
+
+  it("reads the board's model and firmware from the short device keys", () => {
+    expect(parse("sensor", "temperature", sensorShort)).toMatchObject({ model: "esp32dev", firmware: "2026.11.2" });
+  });
+
+  it("refuses a payload that is not a JSON object", () => {
+    expect(parse("sensor", "temperature", [1, 2])).toBeNull();
+    expect(parseHaDiscovery("homeassistant/sensor/tent-board/temperature/config", Buffer.from("42"), "ws-1")).toBeNull();
+  });
+});
+
+describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome-style)", () => {
+  const parsed = ESPHOME_NODE_SENSORS.map(({ topic, payload }) => parseHaDiscovery(topic, payload, "ws-1"));
+  const merged = parsed.reduce<Capability[]>((caps, device) => mergeCapabilities(caps, device?.capabilities ?? []), []);
+  const byChannel = (channel: string) => merged.find((c) => c.channel === channel) as SensorCapability | undefined;
+
+  it("groups every entity by the board's identifiers, not its node id", () => {
+    for (const device of parsed) expect(device?.discoveryKey).toBe(`ha:${ESPHOME_NODE.mac}`);
+  });
+
+  it("names the device from device.name, whichever entity arrives first", () => {
+    for (const device of parsed) expect(device?.name).toBe(ESPHOME_NODE.name);
+  });
+
+  it("gives every sensor the state topic it declared", () => {
+    expect(merged).toHaveLength(ESPHOME_NODE_SENSORS.length);
+    for (const cap of merged) {
+      expect(cap.kind).toBe("sensor");
+      expect(cap.stateTopic).toBe(`${ESPHOME_NODE.name}/sensor/${cap.channel}/state`);
+    }
+  });
+
+  it("maps the climate and light sensors", () => {
+    expect(byChannel("air_temperature")).toMatchObject({ metric: "temperature", unit: "C" });
+    expect(byChannel("soil_temperature")).toMatchObject({ metric: "temperature", unit: "C" });
+    expect(byChannel("air_humidity")).toMatchObject({ metric: "humidity", unit: "percent" });
+    expect(byChannel("light")).toMatchObject({ metric: "lux", unit: "lux" });
+  });
+
+  it("can command a switch announced with short keys", () => {
+    const device = parseHaDiscovery(ESPHOME_NODE_SWITCH.topic, ESPHOME_NODE_SWITCH.payload, "ws-1");
+    const relay = device?.capabilities[0] as ActuatorCapability;
+    expect(relay.stateTopic).toBe(`${ESPHOME_NODE.name}/switch/relay/state`);
+    expect(encodeGenericMqttCommand(relay, { op: "on" })).toEqual({ ok: true, command: { topic: `${ESPHOME_NODE.name}/switch/relay/command`, payload: "ON" } });
+  });
+});

@@ -6,13 +6,14 @@
  */
 import type { ActuatorCapability, ActuatorCommand, Capability, Device } from "@canopy/shared-types";
 import { cannotEncode, encoded, isValidLevel, type EncodeResult } from "./command.js";
+import { expandHaDiscovery } from "./ha-abbreviations.js";
 
 /** Home Assistant's own defaults, used when the firmware declares nothing. */
 const DEFAULT_PAYLOAD_ON = "ON";
 const DEFAULT_PAYLOAD_OFF = "OFF";
 const HA_DEFAULT_BRIGHTNESS_SCALE = 255;
 
-/** HA discovery config payload (subset we care about). */
+/** HA discovery config payload (subset we care about), after `expandHaDiscovery`. */
 interface HaConfig {
   name?: string;
   unique_id?: string;
@@ -89,9 +90,14 @@ export function parseHaDiscovery(
   const [, component, nodeId, objectId] = match;
   if (!component || !objectId) return null;
 
+  // Short keys and the `~` base topic are expanded first, so everything below
+  // reads HA's full names whichever form the firmware sent (ESPHome and
+  // Tasmota send the short one).
   let config: HaConfig;
   try {
-    config = JSON.parse(payload.toString()) as HaConfig;
+    const parsed = JSON.parse(payload.toString()) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    config = expandHaDiscovery(parsed as Record<string, unknown>) as HaConfig;
   } catch {
     return null;
   }
