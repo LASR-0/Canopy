@@ -189,6 +189,17 @@ describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome
     expect(byChannel("light")).toMatchObject({ metric: "lux", unit: "lux" });
   });
 
+  it("maps the raw soil probe readings to voltage, not temperature", () => {
+    expect(byChannel("soil_1_voltage")).toMatchObject({ metric: "voltage", unit: "V" });
+    expect(byChannel("soil_2_voltage")).toMatchObject({ metric: "voltage", unit: "V" });
+  });
+
+  it("comes to temperature ×2, humidity, lux and voltage ×2, on one device", () => {
+    const tally = merged.map((c) => (c.kind === "sensor" ? `${c.metric}:${c.unit}` : c.kind)).sort();
+    expect(tally).toEqual(["humidity:percent", "lux:lux", "temperature:C", "temperature:C", "voltage:V", "voltage:V"]);
+    expect(new Set(parsed.map((d) => d?.discoveryKey)).size).toBe(1);
+  });
+
   it("can command a switch announced with short keys", () => {
     const device = parseHaDiscovery(ESPHOME_NODE_SWITCH.topic, ESPHOME_NODE_SWITCH.payload, "ws-1");
     const relay = device?.capabilities[0] as ActuatorCapability;

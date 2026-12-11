@@ -32,6 +32,12 @@ export interface MetricMeta {
   side: "left" | "right";
   /** Computed by the controller rather than read from a device. */
   derived?: boolean;
+  /**
+   * Watched and logged, never steered by: a raw diagnostic reading, such as a
+   * soil probe's voltage before it is calibrated to %. Targets offers it no
+   * band, so it raises no alert and no rule can be written from one.
+   */
+  diagnostic?: boolean;
 }
 
 /**
@@ -68,6 +74,11 @@ export const METRIC_META: Record<Metric, MetricMeta> = {
   ppfd:           { label: "Light \u00b7 PPFD", color: "#e3b341", icon: "sun", axis: "ppfd", side: "right" },
   power:          { label: "Power", color: "#f85149", icon: "power", axis: "power", side: "right" },
   water_level:    { label: "Water level", color: "#79c0ff", icon: "ruler", axis: "pct", side: "left" },
+  // Not in the prototype. Primer pink.5, checked with the dataviz validator
+  // against the twelve above on both canvases: clear of each by ΔE 13 or more
+  // under colour-blind simulation, and by 17 or more for normal vision except
+  // power (14.7), which a soil probe is not expected to share a plot with.
+  voltage:        { label: "Voltage", color: "#bf4b8a", icon: "power", axis: "volt", side: "right", diagnostic: true },
   // The prototype's own DLI colour and axis. One point per day, never stored
   // (backend device-manager/dli.ts).
   dli:            { label: "DLI", color: "#56d364", icon: "sun", axis: "dli", side: "right", derived: true },
@@ -81,7 +92,7 @@ export function metricLabel(metric: Metric): string {
 export const UNIT_DISPLAY: Record<string, string> = {
   C: "°C", F: "°F", percent: "%", ppm: "ppm", kPa: "kPa",
   pH: "pH", mS_cm: "mS/cm", lux: "lux", umol_m2s: "µmol/m²s",
-  W: "W", L: "L", mol_m2d: "mol/m²/d",
+  W: "W", V: "V", L: "L", mol_m2d: "mol/m²/d",
 };
 
 export function unitLabel(unit: string): string {
@@ -96,6 +107,7 @@ export function unitLabel(unit: string): string {
  */
 const METRIC_DECIMALS: Partial<Record<Metric, number>> = {
   temperature: 1, humidity: 1, vpd: 2, ph: 2, ec: 2, soil_moisture: 1, water_level: 1, dli: 1,
+  voltage: 2,
 };
 
 export function metricDecimals(metric: Metric): number {

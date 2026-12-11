@@ -17,13 +17,19 @@ export type Metric =
   | "ppfd"
   | "power"
   | "water_level"
+  /**
+   * A raw electrical reading, such as a capacitive soil probe's output before
+   * it is calibrated to %. For watching and diagnosis only: never a control
+   * input, so roles, targets, thresholds and automations do not offer it.
+   */
+  | "voltage"
   /** Daily light integral, mol/m²/day. Derived from the canopy light sensor, never stored. */
   | "dli";
 
 /** Every metric, for code that has to recognise one at runtime. */
 export const METRICS: readonly Metric[] = [
   "temperature", "humidity", "co2", "vpd", "soil_moisture", "ph", "ec",
-  "lux", "ppfd", "power", "water_level", "dli",
+  "lux", "ppfd", "power", "water_level", "voltage", "dli",
 ];
 
 /** Display units, kept alongside readings so the UI never guesses. */
@@ -38,6 +44,7 @@ export type Unit =
   | "lux"
   | "umol_m2s"
   | "W"
+  | "V"
   | "L"
   | "mol_m2d";
 

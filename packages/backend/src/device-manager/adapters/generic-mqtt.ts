@@ -47,6 +47,9 @@ const SENSOR_COMPONENT_MAP: Record<string, { metric: string; unit: string }> = {
   power:        { metric: "power",       unit: "W" },
   ph:           { metric: "ph",          unit: "pH" },
   conductivity: { metric: "ec",          unit: "mS_cm" },
+  // A raw probe reading (a capacitive soil probe before calibration): watched
+  // and logged, never a control input.
+  voltage:      { metric: "voltage",     unit: "V" },
 };
 
 /**

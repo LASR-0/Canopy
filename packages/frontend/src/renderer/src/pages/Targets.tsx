@@ -433,10 +433,12 @@ export function Targets() {
    * One row per metric: those a sensor reports now, then any with a stored band
    * but no sensor — so a range left behind by a removed sensor can still be seen
    * and cleared. Deduplicated: two temperature sensors share one band.
+   * Diagnostic metrics (a raw voltage) are watched, not targeted: no row.
    */
   const rows = useMemo(() => {
     const byMetric = new Map<Metric, MetricRow>();
     for (const r of readings.values()) {
+      if (METRIC_META[r.metric]?.diagnostic) continue;
       if (!byMetric.has(r.metric)) byMetric.set(r.metric, { metric: r.metric, unit: r.unit, live: true });
     }
     for (const t of thresholds) {
