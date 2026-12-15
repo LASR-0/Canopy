@@ -2121,7 +2121,7 @@ cards.
 8. **Not covered**: a Shelly dimmer's level, which Gen 1 reports on
    `light/0/status` rather than its state topic.
 
-#### B. Found on the way: abbreviated discovery keys ✅ built, 2026-12-11 — awaiting the real node
+#### B. Found on the way: abbreviated discovery keys ✅ done — confirmed on `canopy-node-01`, noted 2026-12-15
 
 Built as Phase 10 gap 1 (see "What Canopy needs first").
 
@@ -2935,8 +2935,9 @@ software must not assume any one of them.
 Found by checking the plan against the code, 2026-10-08. Ordered by what
 they block.
 
-1. **Abbreviated discovery keys** ✅ built, 2026-12-11 — awaiting the real
-   node. ESPHome and Tasmota send `stat_t`, `cmd_t`, `dev`, `ids` and a `~`
+1. **Abbreviated discovery keys** ✅ built, 2026-12-11; confirmed on
+   `canopy-node-01` at home, noted 2026-12-15: the node paired and every
+   sensor on it reports. ESPHome and Tasmota send `stat_t`, `cmd_t`, `dev`, `ids` and a `~`
    base, and `parseHaDiscovery` read only full names, so an ESPHome board
    would have paired with no topics. Now every payload is expanded first
    (`adapters/ha-abbreviations.ts`): Home Assistant's own tables, copied from
@@ -3130,14 +3131,17 @@ Timings and thresholds are starting defaults to confirm.
 
 **Stage 1: discovery**
 
-- [ ] Each device appears with the right family, protocol and capabilities,
-      with no manual entry, and one board is one device
+- [x] Each device appears with the right family, protocol and capabilities,
+      with no manual entry, and one board is one device. Confirmed at home,
+      noted 2026-12-15: `canopy-node-01` and the smart plug. The node's
+      family reads `generic-mqtt`, not `esphome` (gap 14, cosmetic)
 - [ ] A device that reboots comes back as the same device, not a duplicate
 - [ ] After a controller restart, every paired device reconnects and
       reports again without touching it (paired devices are stored, not
       rediscovered)
 - [ ] Each device on its own broker login; Settings names none still on the
-      shared one
+      shared one. Only if per-device logins are turned on: they are to
+      become optional (Phase 11 F.4)
 
 **Stage 2: telemetry and persistence**
 
@@ -3149,7 +3153,10 @@ Timings and thresholds are starting defaults to confirm.
 
 **Stage 3: control**
 
-- [ ] Light and fan switch within about 2 seconds of a command
+- [x] The light switches on a command, through the smart plug. Confirmed at
+      home, noted 2026-12-15
+- [ ] Light and fan switch within about 2 seconds of a command (the timing
+      is not measured yet, and the fan not tested)
 - [ ] A change made on the device itself (button, local web page) is
       reflected in Canopy (actuator state, "Before Phase 9" A)
 - [ ] Fan speed works end to end, if the fan has it
@@ -3191,6 +3198,216 @@ revisited.
 which device firmwares can take a certificate, which this testing will
 show.
 
+### Phase 11 — After the first rig: UX and polish
+
+Noted 2026-12-15, after the session at home where every sensor on
+`canopy-node-01` reported through the node and the smart plug switched the
+light. Using Canopy with real hardware for the first time showed what it
+does well and where it gets in the way. These are the changes, grouped by
+the part of the app they touch. Most need no hardware, so they can go ahead
+on either machine while the Phase 10 stages carry on. The Settings redesign
+(F) is the largest piece and is planned on its own.
+
+#### A. Overview shows live readings
+
+The Overview becomes **what every sensor in the workspace reads now**. The
+time ranges move out: the 1H / 24H / 7D / 30D selector (`RANGE_CONFIG` in
+`pages/Overview.tsx`) goes, and history stays in Logging, which already does
+it better (envelopes, stats, reports).
+
+1. **A card per sensor, not per metric.** One card for each sensor
+   capability on a device in the workspace, so a node with air and soil
+   temperature shows two cards. This is Phase 10 gap 17: titles from the
+   discovery entity's name, and the card bound to its own channel.
+2. **Freshness on every card.** How old the value is, and a quiet sensor
+   shown as stale rather than current (Phase 10 gap 4).
+3. **Open:** whether a card keeps a short fixed trend (the last hour, no
+   selector) or shows the number alone. A trend says "rising or falling" at
+   a glance; the number alone is cleaner.
+
+#### B. Setup view
+
+1. **A node's sensors become placeable, nested under the node.** Today one
+   board is one device (8 G), one placement (`DevicePlacement` is keyed by
+   `deviceId`) and one model in the 3D view, so a node with a soil probe in
+   the pot and an air sensor at the canopy can only be put in one place.
+   Instead the node is placed as the board, and each of its sensor
+   capabilities can be placed on its own.
+   - *Model.* A placement for a capability: `deviceId` plus `channel`, beside
+     the device's own. A sensor not yet placed sits with its node.
+   - *The visual link.* In Layout's list each sensor is indented under its
+     node. In 3D, a thin cable from each placed sensor back to the node, so
+     it reads as wired to it. Hovering either highlights both.
+   - *Roles.* A role is held per device today (`roleOf` in `SetupView.tsx`
+     maps a device to one role), so a node's air sensor and soil probe
+     cannot be `canopy_temp` and `rootzone` separately. Per-capability roles
+     come with this, and the rules engine's role resolution has to follow.
+     Check what changes in Automation before building.
+   - *Actuators on a node* (a relay, a PWM fan) are placeable the same way.
+2. **An area around the tent.** Placement is clamped to the tent's floor
+   (`clampCm(…, 0, dims.widthCm)` in `SetupView.tsx`). Allow a margin
+   around it, so things that live outside can be shown where they are: the
+   node itself, a reservoir, an inline fan and carbon filter on the duct,
+   the controller box. Layout draws the margin as a lighter apron; 3D draws
+   it on the ground that is already there. Starting margin to confirm: 60 cm
+   a side, or a fixed share of the tent's size.
+3. **Opens on the 3D view once a setup is configured.** It always opens on
+   Layout (`useState<"layout" | "3d">("layout")` in `SetupView.tsx`), an
+   extra click every time. Open on 3D when the workspace has a tent and at
+   least one placement, and on Layout when it has none, since there is
+   nothing to look at. Small.
+4. **Plant models by what is being grown.** Moved here from Future
+   features. The 3D view draws one plant, a cannabis plant, at the grow's
+   stage. A grow already records what is grown (`GrowCycle.strain`, free
+   text, "generic field, not cannabis-specific"), so the view could draw a
+   different plant for each: tomatoes, peppers, lettuce, micro-greens,
+   herbs, cannabis by type (indica bushier and broad-leaved, sativa taller
+   with narrow leaflets). Needs a list of crops (or a crop field beside the
+   strain) for the view to key on, and a generator, or a CC0 asset, per crop
+   following the same stage sizing (`plantSize`). The plant code is already
+   one function per shape, so a crop is one more. Micro-greens first, since
+   that is the rig: a tray of short shoots, not single plants.
+
+#### C. Testing automations and power
+
+1. **Test an automation.** A Test button on each automation that runs its
+   action once, now, and says what happened (the command sent, and the
+   device's reported state after it, from actuator state, "Before Phase 9"
+   A). A rule's trigger is not faked: the test runs the action only.
+   Logged in the Journal or Logging as a test, so it is not mistaken for
+   the rule firing.
+2. **Test power on and off.** A momentary On / Off on each switchable
+   channel, on a smart plug or a node's output, to check the wiring and the
+   command path. **This revisits a decision**: "Before Phase 9" A settled on
+   no manual switch, so nothing in the UI fights the next automation tick.
+   A test keeps to that decision if it is clearly a test, not a control:
+   - it is in the device's card (Settings) or its 3D tooltip, not the
+     Overview;
+   - it can hold for a set time (30 s, say) and then hands back to the
+     automations, which take the channel on their next tick;
+   - it is logged as a manual test.
+   Needs a sign-off before it is built.
+3. **What a node can switch.** Only what the node announces as a switch,
+   light or fan (a relay, a MOSFET, a PWM pin). Its sensors are powered from
+   the board's 3.3 V or 5 V rail, which the firmware cannot turn off, so
+   there is no "power off a sensor" unless it is wired through a switched
+   pin, and then it is just another output. A sensor-only node gets no test
+   switch. The test buttons come from the capabilities, so this falls out of
+   discovery with no special case.
+
+#### D. Data rate and chart smoothing
+
+The temperature line on `canopy-node-01` was drawn so densely that it read
+as a thick band. Three levers, cheapest first:
+
+1. **Smooth what is drawn** (frontend only, nothing stored changes). Raw
+   resolution (the 1H range, and Logging's raw views) draws every reading.
+   Draw a moving average, or bucket the raw points to the chart's pixel
+   width, with the raw values one toggle away. Reversible and safe.
+2. **Slow or average it on the node.** ESPHome sets each sensor's
+   `update_interval`, and filters such as `sliding_window_moving_average`
+   and `throttle` smooth or space the readings before they are sent (leads:
+   confirm the filter names against ESPHome's docs). Best for noise, since
+   fewer, cleaner values cross the network. Part of the example node
+   (Phase 10 gap 12), and of E if Canopy configures nodes.
+3. **A logging interval per sensor in Canopy.** Store at most one row per
+   chosen interval (10 s, 30 s, 1 min, 5 min), the average of what arrived
+   in it, set on the sensor's card. Fewer rows also means smaller raw
+   tables. This settles the "telemetry cadence" open decision in Phase 10,
+   and belongs with the expected interval per sensor (gap 4).
+
+#### E. Configuring a node from Canopy *(to explore)*
+
+A guided sequence, like the new device setup, that sets up a node without
+writing ESPHome YAML by hand: pick the board, add sensors and outputs, pick
+their pins, name them, then flash. Unverified, a spike first. Questions to
+answer:
+
+- **Flashing.** ESPHome compiles firmware with its own Python toolchain,
+  which Canopy does not ship. Options: generate the YAML and hand it to an
+  ESPHome install (the CLI or its dashboard) if the user has one; or flash
+  a prebuilt Canopy firmware over USB from the browser (lead: ESP Web Tools
+  and Improv for Wi-Fi, which Chromium-based Electron may support) and
+  configure it at run time over MQTT. The second needs no toolchain but
+  means Canopy owns a firmware.
+- **Pins.** A guide that knows the board stops the mistakes Phase 10
+  found: ADC2 is off while Wi-Fi is on, so analog probes go on ADC1, and
+  some pins are input-only or strapping pins.
+- **Credentials.** The wizard writes the device's own broker login into the
+  firmware, so it is secured from the first boot (see F).
+- **Scope.** The example node (gap 12) comes first either way: it is what
+  the wizard would generate.
+
+#### F. Settings redesign
+
+Settings has grown a section at a time and now feels cluttered and hard to
+find things in. It gets its own redesign, rather than fixes inside the
+current layout. Plan it before building: what belongs in Settings, what
+moves to a device's own card or the pairing flow, and how it is grouped.
+
+1. **Bug, folded in.** When a device connects, its card's password /
+   security section draws wrongly (`DeviceCredential`, shown for MQTT
+   devices in `pages/Settings.tsx`). Capture a screenshot and the steps next
+   time, but fix it in the redesign unless it blocks something.
+2. **What the device security is, plainly**, as the brief for its UX:
+   - The broker is the controller's post office: every device sends its
+     readings to it and takes its commands from it.
+   - Without a login, anything on the Wi-Fi could connect and post fake
+     readings, or pose as a device. So the broker asks for a login (8 F).
+   - There is one **shared login** for getting started: any device can use
+     it, and a scan accepts devices without one so they can be found.
+   - Once paired, each device gets **its own login** (8 G), which may only
+     post to that device's own topics. A device that is compromised or
+     misconfigured cannot write another device's readings, and forgetting a
+     device revokes its login at once.
+   - What the grower has to do: copy the device's own login into its MQTT
+     settings once (for ESPHome, in the YAML, then flash again).
+   - Readings still cross the LAN in plain text until TLS (Phase 10).
+3. **UX direction to explore.** Most of this need not be on screen. One
+   status per device (secured, on the shared login, no password) with one
+   action, "Secure this device", that shows its login and the steps for its
+   firmware. The pairing flow (and E's wizard) could do it at the end, so a
+   device is never left on the shared login. The broker settings (listen
+   address, requiring a login) move to an Advanced group.
+4. **Per-device logins become optional.** Decided 2026-12-15. They earn
+   their keep for a large operation, or an organisation, with many
+   workspaces and hundreds of sensors, where one bad device must not be
+   able to write another's readings. A home grower with a tent and a few
+   devices is unlikely to copy a login into each one's firmware and flash
+   it again. So per-device logins become a setting, off by default
+   (leaning; confirm when F is planned), and with it off every device uses
+   the shared login and Settings does not flag it.
+   - The shared login stays required on fresh installs (8 F), since it is
+     entered once and keeps strangers on the Wi-Fi off the broker.
+   - Turned on, it works as 8 G does now: a login per device at pairing,
+     the device's own topics only, and Settings naming any device still on
+     the shared login, with point 3's "Secure this device" for each.
+   - The broker side may need no change: a device's own login is already
+     created at pairing, and the shared one already has full rights. What
+     changes is whether the UI asks for it. Check before building whether
+     anything else assumes every device has its own (Forget revoking it,
+     the export).
+
+#### G. Polish pass
+
+A pass over the whole app once A to F are planned: small features missed in
+the first design, rough edges in the UX, and the overall look, with layout
+changes to some pages where they earn it. Not a redesign (F is the one
+redesign). Add items here as they are found, with the page and what
+bothered you, so the pass starts from a list.
+
+#### Suggested order
+
+1. B.3 (opens on 3D) and D.1 (smoothing): small, frontend only, felt every
+   session.
+2. A (the Overview), with Phase 10 gap 17.
+3. C.1 (test an automation), then C.2 once its decision is signed off.
+4. B.1 and B.2 (nested sensors, the area around the tent): the model
+   change, so plan them together.
+5. F (Settings), planned before G so the pass does not polish what is
+   about to move.
+6. D.3, B.4, E and G after.
+
 ### After Phase 10 — towards a product
 
 Decided 2026-10-08. Once the prototype rig has passed every stage of the
@@ -3213,15 +3430,7 @@ hardware, so it can go ahead on either machine.
 
 ### Future features (after v1)
 
-- **Plant models by what is being grown.** The 3D view draws one plant, a
-  cannabis plant, at the grow's stage. A grow already records what is grown
-  (`GrowCycle.strain`, free text, "generic field, not cannabis-specific"), so
-  the view could draw a different plant for each: tomatoes, peppers,
-  lettuce, herbs, cannabis by type (indica bushier and broad-leaved, sativa
-  taller with narrow leaflets). Needs a list of crops (or a crop field beside
-  the strain) for the view to key on, and a generator, or a CC0 asset, per
-  crop following the same stage sizing (`plantSize`). The plant code is
-  already one function per shape, so a crop would be one more.
+- **Plant models by what is being grown.** Moved into Phase 11 (B.4).
 ---
 
 ## Two-machine workflow
