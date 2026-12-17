@@ -3208,6 +3208,10 @@ the part of the app they touch. Most need no hardware, so they can go ahead
 on either machine while the Phase 10 stages carry on. The Settings redesign
 (F) is the largest piece and is planned on its own.
 
+Since 2026-12-17 an application redesign is under way (H). Until its
+designs land, the screen work in this phase (A's cards, F, G) waits on it;
+the work underneath (models, the rules engine, data handling) does not.
+
 #### A. Overview shows live readings
 
 The Overview becomes **what every sensor in the workspace reads now**. The
@@ -3221,8 +3225,10 @@ it better (envelopes, stats, reports).
    discovery entity's name, and the card bound to its own channel.
 2. **Freshness on every card.** How old the value is, and a quiet sensor
    shown as stale rather than current (Phase 10 gap 4).
-3. **Open:** whether a card keeps a short fixed trend (the last hour, no
-   selector) or shows the number alone. A trend says "rising or falling" at
+3. **Settled by the redesign (H), 2026-12-17:** a card can show a short
+   fixed trend (the last hour, no selector) or the number alone; the trend
+   is optional per card. Was open: whether a card keeps the trend
+   or shows the number alone. A trend says "rising or falling" at
    a glance; the number alone is cleaner.
 
 #### B. Setup view
@@ -3396,6 +3402,89 @@ changes to some pages where they earn it. Not a redesign (F is the one
 redesign). Add items here as they are found, with the page and what
 bothered you, so the pass starts from a list.
 
+**Since H:** the look, and the layout changes, come from the redesign. What
+is left for the pass is what the designs do not cover.
+
+#### H. Application redesign *(in progress, outside the repo)*
+
+Begun 2026-12-17. A visual redesign of the whole app, being prototyped with
+Claude as two artefacts, not in this repo:
+
+1. **A design system**
+   (<https://claude.ai/artifact/Cux8PgU28TwoPwsNmmGd5G>): the tokens, type,
+   colour and components the new screens are built from.
+2. **A prototype** (<https://claude.ai/artifact/BjnBvSCZLaHMkb4LEvkiWL>):
+   once complete, it holds every new screen design. It
+   takes over from `prototype/` as the reference for screens and
+   components (see "Reference material").
+
+Along with the visual changes there will be backend work. It is not
+listed here yet, because the designs are not finished. Add it once they
+are, with the screen that needs each change.
+
+How it meets the rest of Phase 11:
+
+- **F (Settings)** is designed in the redesign, not separately. F's points
+  (the credential bug, the security brief, "Secure this device", optional
+  per-device logins) are the brief for that screen. F.4's setting and the
+  bug fix do not depend on the designs.
+- **G (polish)** shrinks to what the designs leave out (see G).
+- **A (the Overview)**: the data side (a card per sensor bound to its
+  channel, freshness, gap 17 and gap 4) can be built now; the cards' look
+  comes from the redesign, which has settled A.3 (see below).
+- **B, C, D, E**: built as planned, then drawn in the new design if their
+  screens change. B.3 (opens on 3D) and D.1 (smoothing) are small enough to
+  do now and keep.
+
+**What the artefacts say so far** (read 2026-12-17; the prototype is not
+finished, so this is a first look, not the spec):
+
+- **The design system is "Canopy UI".** It keeps Primer's structure (dense,
+  calm, information-first) but brings its own tokens: Geist for what people
+  read, Geist Mono for values, labels and buttons, Doto (an LED-style face)
+  for readings only, and Canopy green as the one brand colour, used for the
+  one action on a view, where you are and what is live. No shadows: panels
+  sit in a grid of hairlines. Classes are prefixed `cy-`, the theme is
+  `data-theme` on `<html>`, and the fonts ship from `@fontsource-variable`
+  packages, not a CDN. Its files: `project/tokens.css`, `tokens.json` and
+  `components/` (25 components, each with a README and a preview).
+- **This answers the Primer question.** Canopy UI replaces Primer's look
+  and keeps its layout. The chart palette ("Chart palette") is on Primer
+  steps, so check it against the new tokens, in both themes, before the
+  charts are redrawn.
+- **The navigation changes.** The tab bar holds one tab per page in four
+  groups, most pages with a side nav:
+  - *Monitor*: Overview (no side nav), Setup (Layout, 3D view, Equipment).
+  - *Manage*: Automation (by subsystem), **Targets**, **Grow cycle**
+    (Current, Plan, History), Journal (Entries, Photos).
+  - *Service*: Maintenance, Logging (Charts, Logs, Activity, Reports).
+  - *Config*: **Devices** (All, Nodes, Sensors, Equipment; Discover,
+    Provision; Roles), Settings (Preferences, Notifications, Workspaces;
+    Connection, Security, Data & storage; About).
+  Targets, Grow cycle and Devices are new pages. Check what each holds
+  against today's pages before building.
+- **Devices takes over from Settings.** Discovery, pairing and roles move
+  to Devices. A device's own settings live on its card there: its login
+  (F.3), its test switch (C.2) and its logging interval (D.3). "Provision"
+  is where E's node wizard would sit.
+- **Overview reading cards settle A.3.** `ReadingCard` is one card per
+  sensor: the discovery entity's name, the value, a freshness line with
+  the expected interval, `Stale` and out-of-range states, and an
+  *optional* trend of the last hour over the target band, with no axis
+  or range selector. Its foot shows the hour's range and the target, and
+  opens the sensor in Logging. The data it needs, beyond A.1 and A.2: an
+  expected interval per sensor (gap 4), a target range per sensor, and
+  the hour's min and max.
+- **Settings is designed**: Preferences (theme, units), Notifications,
+  Workspaces (with a new-workspace form) and Security, with per-device
+  logins as a switch, off by default, as F.4 proposes. Security shows the
+  shared login and a `DeviceLoginRow` per device when the switch is on.
+- **The prototype so far** ("Canopy Redesign prototype") covers Overview
+  (light, dark, a fresh install, 1366 and 1920 windows) and those four
+  Settings sections. The other pages are still to come.
+
+Open: whether the redesign lands in one change or page by page.
+
 #### Suggested order
 
 1. B.3 (opens on 3D) and D.1 (smoothing): small, frontend only, felt every
@@ -3404,9 +3493,10 @@ bothered you, so the pass starts from a list.
 3. C.1 (test an automation), then C.2 once its decision is signed off.
 4. B.1 and B.2 (nested sensors, the area around the tent): the model
    change, so plan them together.
-5. F (Settings), planned before G so the pass does not polish what is
-   about to move.
-6. D.3, B.4, E and G after.
+5. H (the redesign) when its designs are finished: its backend work is
+   listed then, and F's screen is built from it. F.4 (optional logins) and
+   F.1 (the bug) can go ahead before.
+6. D.3, B.4, E and G after, G last since it covers only what H leaves.
 
 ### After Phase 10 — towards a product
 
@@ -3696,6 +3786,10 @@ jobs (reusing the scheduler, not a separate cron).
     `SettingsEmpty`, `SetupViewEmpty`).
   - There is no design debt left. Every remaining page can be built straight
     from these files.
+  - **Being superseded**, from 2026-12-17: the redesign (Phase 11 H) has a
+    new design system and prototype, outside the repo. Once that prototype
+    is complete it is the reference, and `prototype/` is the record of the
+    first design.
 - **`@canopy/shared-types`** — every domain decision, encoded as types.
 
 ---
