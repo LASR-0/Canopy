@@ -16,8 +16,9 @@ const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 
 /**
  * A switch as ESPHome announces one, on a board other than canopy-node-01
- * (whose only switches are internal and never announced). Provisional, like
- * the node's fixtures.
+ * (whose only switches are internal and never announced). Not captured:
+ * built after canopy-node-01's sensors, so a guess until a board with a
+ * switch is on the broker.
  */
 const ESPHOME_SWITCH = {
   topic: "homeassistant/switch/tent-board/relay/config",
@@ -178,7 +179,7 @@ describe("parseHaDiscovery — short keys pair exactly as full ones do", () => {
   });
 });
 
-describe("parseHaDiscovery — the canopy-node-01 fixtures (provisional, ESPHome-style)", () => {
+describe("parseHaDiscovery — canopy-node-01, captured", () => {
   const parsed = ESPHOME_NODE_SENSORS.map(({ topic, payload }) => parseHaDiscovery(topic, payload, "ws-1"));
   const merged = parsed.reduce<Capability[]>((caps, device) => mergeCapabilities(caps, device?.capabilities ?? []), []);
   const byChannel = (channel: string) => merged.find((c) => c.channel === channel) as SensorCapability | undefined;
